@@ -16,6 +16,7 @@ const store = {
 };
 let S = Object.assign({ key: "", badge: "chargemap", favs: [] }, store.get());
 let state = { mode: "charge", dur: 1, dest: null, results: [] };
+let runId = 0;
 
 // ---------- utilitaires
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -104,7 +105,7 @@ async function osm(c) {
   );out center tags;`;
   try {
     const d = await getJSON("https://overpass-api.de/api/interpreter", { method: "POST", body: "data=" + encodeURIComponent(q),
-      headers: { "Content-Type": "application/x-www-form-urlencoded" } }, 25000);
+      headers: { "Content-Type": "application/x-www-form-urlencoded" } }, 20000);
     return (d.elements || []).map(e => ({ t: e.tags || {}, lat: e.lat ?? e.center?.lat, lon: e.lon ?? e.center?.lon })).filter(e => e.lat);
   } catch { return []; }
 }
@@ -262,8 +263,13 @@ async function run(destPromise) {
   $("best").hidden = true; $("list").innerHTML = ""; $("sources").textContent = "";
   try {
     const dest = await destPromise; state.dest = dest;
-    const [lux, chg, goo, os] = await Promise.all([luxParkings(), chargy(), googleChargers(dest), osm(dest)]);
-    render(build(dest, lux, chg, goo, os));
+    const osP = osm(dest);   // OpenStreetMap peut être lent : on affiche d'abord les données en direct
+    const [lux, chg, goo] = await Promise.all([luxParkings(), chargy(), googleChargers(dest)]);
+    const id = ++runId;
+    render(build(dest, lux, chg, goo, []));
+    $("sources").textContent = "Ajout des parkings publics, WC et cafés…";
+    const os = await osP;
+    if (id === runId) render(build(dest, lux, chg, goo, os));
   } catch (e) { say(e.message || "Erreur", true); }
 }
 $("search").addEventListener("submit", e => {
