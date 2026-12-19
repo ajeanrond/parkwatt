@@ -211,17 +211,18 @@ function place(o) {
 }
 const ARROW = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 21 3l-8 18-2-8-8-2z" fill="#ffd21f" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
 const nav = o => `https://www.google.com/maps/dir/?api=1&destination=${o.lat.toFixed(6)},${o.lon.toFixed(6)}&travelmode=driving&dir_action=navigate`;
-const n = v => v == null ? "?" : v;
+const U = '<span class="unk">?</span>';  // inconnu (jamais « — », qui ressemble à 0)
+const n = v => v == null ? U : v;
 function cells(o) {
   if (o.kind === "charge") return [
-    [o.free == null ? "?" : `${o.free}<small>/${n(o.total)}</small>`, "bornes libres", true],
-    [o.park ? n(o.park.free) : "—", "places libres", true],
-    [o.kw ? Math.round(o.kw) : "?", "kW"],
+    [o.free == null ? U : `${o.free}<small>/${n(o.total)}</small>`, "bornes libres", true],
+    [o.park ? n(o.park.free) : U, "places libres", true],
+    [o.kw ? Math.round(o.kw) : U, "kW"],
     [walkMin(o.d), "min à pied"]];
   return [
     [n(o.free), "places libres", true],
-    [o.total ?? "?", "places au total"],
-    [o.ecars ?? (o.evNear || "—"), "bornes"],
+    [o.total ?? U, "places au total"],
+    [o.ecars ?? o.evNear ?? U, "bornes"],
     [walkMin(o.d), "min à pied"]];
 }
 function flags(o) {

@@ -63,3 +63,4 @@ fieldset{border:0;padding:0;margin:0;display:grid;gap:8px}legend{font-weight:600
 .pin-best{background:#111214;color:#ffd21f;transform:scale(1.2)}
 .pin-dest{background:#ffd21f;color:#111214;font-size:16px}
 .leaflet-popup-content a{font-weight:700}
+.unk{opacity:.45}
