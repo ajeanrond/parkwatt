@@ -308,8 +308,9 @@ async function run(destPromise) {
     const osP = osm(dest);   // OpenStreetMap peut être lent : on affiche d'abord les données en direct
     const [lux, chg, goo] = await Promise.all([luxParkings(), chargy(), googleChargers(dest)]);
     const id = ++runId;
-    render(build(dest, lux, chg, goo, []));
-    $("sources").textContent = "Ajout des parkings publics, WC et cafés…";
+    const first = build(dest, lux, chg, goo, []);
+    if (first.opts.length) { render(first); $("sources").textContent = "Ajout des parkings publics, WC et cafés…"; }
+    else say("Recherche des bornes et parkings autour…");
     const os = await osP;
     if (id === runId) render(build(dest, lux, chg, goo, os));
   } catch (e) { say(e.message || "Erreur", true); }
