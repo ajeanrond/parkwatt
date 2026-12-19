@@ -104,14 +104,16 @@ async function osm(c) {
     nwr(around:${RADIUS + 300},${c.lat},${c.lon})[amenity~"^(toilets|cafe|fast_food|restaurant)$"];
   );out center tags;`;
   try {
-    const d = await getJSON("https://overpass-api.de/api/interpreter", { method: "POST", body: "data=" + encodeURIComponent(q),
-      headers: { "Content-Type": "application/x-www-form-urlencoded" } }, 20000);
+    // plusieurs serveurs OpenStreetMap en parallèle : on garde le plus rapide
+    const opt = { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded" } };
+    const d = await Promise.any(OVERPASS.map(u => getJSON(u, opt, 30000)));
     return (d.elements || []).map(e => ({ t: e.tags || {}, lat: e.lat ?? e.center?.lat, lon: e.lon ?? e.center?.lon })).filter(e => e.lat);
   } catch { return []; }
 }
 const street = t => [t["addr:street"], t["addr:housenumber"]].filter(Boolean).join(" ") + (t["addr:city"] ? ", " + t["addr:city"] : "");
 const PTYPE = { "multi-storey": "Parking couvert", underground: "Parking souterrain", surface: "Parking à ciel ouvert",
   street_side: "En rue", lane: "En rue", "on_kerb": "En rue", rooftop: "Parking en toiture" };
+const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
 const PRIVATE = /^(private|customers|permit|residents|delivery|no|destination|employees|agricultural|forestry|military)$/;
 
 // ---------- assemblage
@@ -249,7 +251,7 @@ function details(o) {
 function render(r) {
   const { opts } = r; state.results = opts;
   const best = opts[0];
-  if (!best) { $("best").hidden = true; $("list").innerHTML = ""; say("Rien trouvé à moins de 20 min à pied. Essaie une autre adresse."); return; }
+  if (!best) { $("best").hidden = true; $("list").innerHTML = ""; $("map").hidden = true; $("sources").textContent = ""; say("Rien trouvé à moins de 20 min à pied. Essaie une autre adresse."); return; }
   say("");
   const fresh = best.src.includes("Google") && best.updated ? ago(best.updated) : best.src.includes("Ville") || best.park ? ago(r.freshLux) : best.src.includes("Chargy") ? ago(r.freshChg) : "";
   $("best").hidden = false;
