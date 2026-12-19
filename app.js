@@ -109,6 +109,9 @@ async function osm(c) {
     return (d.elements || []).map(e => ({ t: e.tags || {}, lat: e.lat ?? e.center?.lat, lon: e.lon ?? e.center?.lon })).filter(e => e.lat);
   } catch { return []; }
 }
+const street = t => [t["addr:street"], t["addr:housenumber"]].filter(Boolean).join(" ") + (t["addr:city"] ? ", " + t["addr:city"] : "");
+const PTYPE = { "multi-storey": "Parking couvert", underground: "Parking souterrain", surface: "Parking à ciel ouvert",
+  street_side: "En rue", lane: "En rue", "on_kerb": "En rue", rooftop: "Parking en toiture" };
 const PRIVATE = /^(private|customers|permit|residents|delivery|no|destination|employees|agricultural|forestry|military)$/;
 
 // ---------- assemblage
@@ -122,14 +125,16 @@ function build(dest, lux, chg, goo, os) {
   };
   // parkings : Ville de Luxembourg en direct + OSM publics
   const live = lux.items.filter(p => dist(p, dest) <= RADIUS + 500).map(p => ({ src: "Ville de Luxembourg", name: p.name, lat: p.lat, lon: p.lon,
-    free: p.open && !p.broken ? p.free : 0, total: p.total, trend: p.trend, ecars: p.ecars, wc: p.wc, price: p.price, live: true, closed: !p.open }));
+    free: p.open && !p.broken ? p.free : 0, total: p.total, trend: p.trend, ecars: p.ecars, wc: p.wc, price: p.price, live: true, closed: !p.open,
+    addr: p.district ? "Quartier " + p.district : "", where: "Parking public" }));
   let hidden = 0;
   const osmPark = os.filter(e => e.t.amenity === "parking").filter(e => {
     const a = (e.t.access || "yes").toLowerCase();
     if (PRIVATE.test(a) || e.t.parking === "garage_boxes") { hidden++; return false; }
     return !live.some(l => dist(l, e) < 120);
   }).map(e => ({ src: "OpenStreetMap", name: e.t.name || (e.t.parking === "street_side" || e.t.parking === "lane" ? "Stationnement en rue" : "Parking public"),
-    lat: e.lat, lon: e.lon, free: null, total: e.t.capacity ? parseInt(e.t.capacity) : null, fee: e.t.fee, live: false }));
+    lat: e.lat, lon: e.lon, free: null, total: e.t.capacity ? parseInt(e.t.capacity) : null, fee: e.t.fee, live: false,
+    addr: street(e.t), where: PTYPE[e.t.parking] || "Parking public" }));
   const parkings = live.concat(osmPark);
 
   let opts = [];
@@ -146,11 +151,14 @@ function build(dest, lux, chg, goo, os) {
       if (chargers.some(x => dist(x, e) < 60)) continue;
       const kw = Math.max(0, ...Object.entries(e.t).filter(([k]) => /socket:.*:output/.test(k)).map(([, v]) => parseFloat(v) || 0));
       chargers.push({ src: "OpenStreetMap", name: e.t.name || e.t.operator || "Borne", lat: e.lat, lon: e.lon, free: null,
-        total: parseInt(e.t.capacity) || null, out: 0, kw: kw || null, live: false, osmOp: e.t.operator || "" });
+        total: parseInt(e.t.capacity) || null, out: 0, kw: kw || null, live: false, osmOp: e.t.operator || "", addr: street(e.t) });
     }
     opts = chargers.map(c => {
       const pk = parkings.filter(p => p.live && dist(p, c) < 200).sort((a, b) => dist(a, c) - dist(b, c))[0];
-      return Object.assign({}, c, { kind: "charge", d: dist(c, dest), park: pk || null, sv: services(c) });
+      const op = os.filter(e => e.t.amenity === "parking" && dist(e, c) < 60).sort((a, b) => dist(a, c) - dist(b, c))[0];
+      const where = pk ? "Dans " + pk.name : op ? (op.t.name ? "Dans " + op.t.name : PTYPE[op.t.parking] || "Sur un parking")
+        + (op.t.access && PRIVATE.test(op.t.access) ? " (accès réservé ?)" : "") : c.src === "Chargy" ? "" : "";
+      return Object.assign({}, c, { kind: "charge", d: dist(c, dest), park: pk || null, sv: services(c), where });
     });
   } else {
     opts = parkings.map(p => Object.assign({}, p, { kind: "park", d: dist(p, dest), sv: services(p),
@@ -194,6 +202,11 @@ function score(o) {
 }
 
 // ---------- affichage
+function place(o) {
+  const a = (o.addr || "").split(",").slice(0, 2).join(",").trim();
+  const parts = [o.where, a].filter(Boolean);
+  return parts.length ? `<p class="addr">${esc(parts.join(" · "))}</p>` : "";
+}
 const ARROW = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 21 3l-8 18-2-8-8-2z" fill="#ffd21f" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
 const nav = o => `https://www.google.com/maps/dir/?api=1&destination=${o.lat.toFixed(6)},${o.lon.toFixed(6)}&travelmode=driving&dir_action=navigate`;
 const n = v => v == null ? "?" : v;
@@ -241,20 +254,47 @@ function render(r) {
   const fresh = best.src.includes("Google") && best.updated ? ago(best.updated) : best.src.includes("Ville") || best.park ? ago(r.freshLux) : best.src.includes("Chargy") ? ago(r.freshChg) : "";
   $("best").hidden = false;
   $("best").innerHTML = `<div class="bh"><span>Meilleur choix${fresh ? " · données " + fresh : ""}</span><span>${best.score}/100</span></div>
-    <h2>${esc(best.name)}${flags(best)}</h2>
+    <h2>${esc(best.name)}${flags(best)}</h2>${place(best)}
     <div class="bg">${cells(best).map(([v, l, h]) => `<div class="${h ? "hl" : ""}"><b>${v}</b><small>${l}</small></div>`).join("")}</div>
     <a class="go" href="${nav(best)}" target="_blank" rel="noopener">${ARROW} On y va</a>`;
   $("list").innerHTML = opts.slice(1).map((o, i) => `<li tabindex="0" aria-expanded="false">
     <div class="rk">${i + 2}<small>${o.score}/100</small></div>
-    <div><h3>${esc(o.name)}${flags(o)}</h3>
+    <div><h3>${esc(o.name)}${flags(o)}</h3>${place(o)}
       <div class="nums ${o.tier >= 3 ? "muted" : ""}">${cells(o).map(([v, l]) => `<div><b>${v}</b><small>${l}</small></div>`).join("")}</div></div>
     <div class="more">${details(o)}</div>
     <a class="go" href="${nav(o)}" target="_blank" rel="noopener">${ARROW} On y va</a></li>`).join("");
+  drawMap(opts);
   const notes = [];
   if (r.hidden) notes.push(`${r.hidden} lieu${r.hidden > 1 ? "x" : ""} réservé${r.hidden > 1 ? "s" : ""} (résidents, abonnés, clients) masqué${r.hidden > 1 ? "s" : ""}.`);
   if (state.mode === "charge" && !S.key) notes.push("Ajoute ta clé Google dans les réglages pour voir les bornes libres hors Luxembourg.");
   if (r.gErr) notes.push("Google ne répond pas : " + esc(r.gErr.slice(0, 120)));
   $("sources").innerHTML = notes.join(" ");
+}
+
+// ---------- carte (Leaflet + OpenStreetMap)
+let map = null, layer = null;
+function drawMap(opts) {
+  const el = $("map");
+  if (!window.L || !state.dest) { el.hidden = true; return; }
+  el.hidden = false;
+  if (!map) {
+    map = L.map(el, { zoomControl: false, attributionControl: true });
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+    layer = L.layerGroup().addTo(map);
+  }
+  layer.clearLayers();
+  const pts = [[state.dest.lat, state.dest.lon]];
+  L.marker([state.dest.lat, state.dest.lon], { icon: L.divIcon({ className: "pin-dest", html: "★", iconSize: [30, 30] }) })
+    .addTo(layer).bindPopup(esc(state.dest.name));
+  opts.forEach((o, i) => {
+    const cls = o.tier >= 3 ? "bad" : o.tier >= 1 ? "mid" : "ok";
+    L.marker([o.lat, o.lon], { icon: L.divIcon({ className: "pin pin-" + cls + (i === 0 ? " pin-best" : ""), html: String(i + 1), iconSize: [28, 28] }) })
+      .addTo(layer).bindPopup(`<b>${i + 1}. ${esc(o.name)}</b><br>${esc([o.where, o.addr].filter(Boolean).join(" · "))}<br><a href="${nav(o)}" target="_blank" rel="noopener">On y va</a>`);
+    pts.push([o.lat, o.lon]);
+  });
+  map.invalidateSize();
+  map.fitBounds(pts, { padding: [24, 24], maxZoom: 17 });
 }
 
 // ---------- recherche
