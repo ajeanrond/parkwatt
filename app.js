@@ -63,6 +63,10 @@ async function luxParkings() {
   try { const d = await getJSON("data/lux-parkings.json?t=" + Date.now()); return { items: d.items || [], fetched: d.fetched * 1000 }; }
   catch { return { items: [], fetched: 0 }; }
 }
+async function trierParkings() {
+  try { const d = await getJSON("data/trier-parkings.json?t=" + Date.now()); return { items: d.items || [], fetched: d.fetched * 1000 }; }
+  catch { return { items: [], fetched: 0 }; }
+}
 async function chargy() {
   try { const d = await getJSON("data/chargy.json?t=" + Date.now()); return { items: d.items || [], fetched: d.fetched * 1000 }; }
   catch { return { items: [], fetched: 0 }; }
@@ -126,9 +130,9 @@ function build(dest, lux, chg, goo, os) {
     return { wc: n.some(e => e.t.amenity === "toilets"), cafe: n.filter(e => e.t.amenity !== "toilets").length };
   };
   // parkings : Ville de Luxembourg en direct + OSM publics
-  const live = lux.items.filter(p => dist(p, dest) <= RADIUS + 500).map(p => ({ src: "Ville de Luxembourg", name: p.name, lat: p.lat, lon: p.lon,
+  const live = lux.items.filter(p => dist(p, dest) <= RADIUS + 500).map(p => ({ src: p.src || "Ville de Luxembourg", name: p.name, lat: p.lat, lon: p.lon,
     free: p.open && !p.broken ? p.free : 0, total: p.total, trend: p.trend, ecars: p.ecars, wc: p.wc, price: p.price, live: true, closed: !p.open,
-    addr: p.district ? "Quartier " + p.district : "", where: "Parking public" }));
+    addr: p.addr || (p.district ? "Quartier " + p.district : ""), where: "Parking public", height: p.height }));
   let hidden = 0;
   const osmPark = os.filter(e => e.t.amenity === "parking").filter(e => {
     const a = (e.t.access || "yes").toLowerCase();
@@ -244,6 +248,7 @@ function details(o) {
     if (o.trend) p.push(o.trend > 0 ? "Se libère" : "Se remplit");
     if (o.fee) p.push(`Payant : ${o.fee === "no" ? "non" : "oui"}`);
     if (o.price) p.push(esc(o.price.slice(0, 160)));
+    if (o.height) p.push("Hauteur max : " + esc(o.height));
   }
   p.push(`WC : ${o.sv.wc || o.wc ? "oui" : "non trouvé"} · Cafés/restos : ${o.sv.cafe}`);
   p.push(`Source : ${esc(o.src)}${o.live ? " (en direct)" : " (pas de dispo en direct)"}`);
@@ -254,7 +259,7 @@ function render(r) {
   const best = opts[0];
   if (!best) { $("best").hidden = true; $("list").innerHTML = ""; $("map").hidden = true; $("sources").textContent = ""; say("Rien trouvé à moins de 20 min à pied. Essaie une autre adresse."); return; }
   say("");
-  const fresh = best.src.includes("Google") && best.updated ? ago(best.updated) : best.src.includes("Ville") || best.park ? ago(r.freshLux) : best.src.includes("Chargy") ? ago(r.freshChg) : "";
+  const fresh = best.src.includes("Google") && best.updated ? ago(best.updated) : best.src.includes("Ville") || best.src.includes("SWT") || best.park ? ago(r.freshLux) : best.src.includes("Chargy") ? ago(r.freshChg) : "";
   $("best").hidden = false;
   $("best").innerHTML = `<div class="bh"><span>Meilleur choix${fresh ? " · données " + fresh : ""}</span><span>${best.score}/100</span></div>
     <h2>${esc(best.name)}${flags(best)}</h2>${place(best)}
@@ -307,7 +312,10 @@ async function run(destPromise) {
   try {
     const dest = await destPromise; state.dest = dest;
     const osP = osm(dest);   // OpenStreetMap peut être lent : on affiche d'abord les données en direct
-    const [lux, chg, goo] = await Promise.all([luxParkings(), chargy(), googleChargers(dest)]);
+    const [lux0, tri, chg, goo] = await Promise.all([luxParkings(), trierParkings(), chargy(), googleChargers(dest)]);
+    // parkings en direct : Ville de Luxembourg + SWT Trèves, même format
+    const lux = { items: lux0.items.concat(tri.items.map(p => Object.assign({ src: "SWT Trèves", trend: 0, broken: false }, p))),
+      fetched: Math.min(...[lux0.fetched, tri.fetched].filter(Boolean)) || 0 };
     const id = ++runId;
     const first = build(dest, lux, chg, goo, []);
     if (first.opts.length) { render(first); $("sources").textContent = "Ajout des parkings publics, WC et cafés…"; }

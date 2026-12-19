@@ -96,5 +96,51 @@ try:
 except Exception as e:
     status["sources"]["chargy"] = {"ok": False, "error": str(e)[:200]}
 
+
+# ---- Trèves : parkings SWT (places libres, mises à jour toutes les 15 min par SWT)
+# La page publique https://www.swt.de/seite/aktuell-freie-parkplatze-auf-einen-blick charge ses données
+# par deux « server actions » Next.js. Leurs identifiants changent à chaque mise à jour du site SWT :
+# on les retrouve donc à chaque fois dans les scripts de la page.
+SWT_PAGE = "https://www.swt.de/seite/aktuell-freie-parkplatze-auf-einen-blick"
+
+def swt_action(action_id, args):
+    req = urllib.request.Request(SWT_PAGE, data=json.dumps(args).encode(), method="POST", headers=dict(UA, **{
+        "Next-Action": action_id, "Accept": "text/x-component", "Content-Type": "text/plain;charset=UTF-8"}))
+    with urllib.request.urlopen(req, timeout=60) as r:
+        body = r.read().decode("utf-8", "replace")
+    for line in body.splitlines():
+        if line.startswith("1:"):
+            return json.loads(line[2:])
+    raise ValueError("réponse SWT inattendue")
+
+try:
+    html = get(SWT_PAGE).decode("utf-8", "replace")
+    chunks = sorted(set(re.findall(r'/_next/static/chunks/[\w\-.]+\.js', html)))
+    ids = {}
+    for c in chunks:
+        js = get("https://www.swt.de" + c).decode("utf-8", "replace")
+        for aid, name in re.findall(r'createServerReference\)\("([0-9a-f]{20,})"[^)]*?"(getParkhausAuslastung|getParkhaus)"\)', js):
+            ids[name] = aid
+        if len(ids) == 2: break
+    occ = swt_action(ids["getParkhausAuslastung"], [])["data"]
+    meta = swt_action(ids["getParkhaus"], [{}]).get("docs", [])
+    by_key = {(d.get("rahmendaten") or {}).get("schluessel"): d for d in meta}
+    out = []
+    for p in occ.get("parkhaus", []):
+        d = by_key.get(p.get("phname")) or {}
+        try:
+            lat, lon = float(d.get("xKoordinate")), float(d.get("yKoordinate"))
+        except (TypeError, ValueError):
+            continue
+        info = {a.get("name"): a.get("value") for a in ((d.get("betrDat") or {}).get("allgemein") or [])}
+        out.append({"id": "swt-%s" % p.get("phname"), "name": d.get("name") or p.get("phname"),
+                    "addr": " ".join(filter(None, [d.get("strasse"), d.get("plz"), d.get("ort")])),
+                    "lat": lat, "lon": lon, "total": p.get("shortmax"), "free": p.get("shortfree"),
+                    "open": p.get("phstate") == 1, "price": info.get("Tarife") or "", "height": info.get("Einfahrtshöhe") or ""})
+    write("trier-parkings.json", {"updated": "%s %s" % (occ.get("datum"), occ.get("uhrzeit")), "fetched": now, "items": out})
+    status["sources"]["swt"] = {"ok": True, "count": len(out)}
+except Exception as e:
+    status["sources"]["swt"] = {"ok": False, "error": str(e)[:200]}
+
 write("status.json", status)
 print(json.dumps(status))
