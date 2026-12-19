@@ -66,26 +66,10 @@ async function chargy() {
   try { const d = await getJSON("data/chargy.json?t=" + Date.now()); return { items: d.items || [], fetched: d.fetched * 1000 }; }
   catch { return { items: [], fetched: 0 }; }
 }
-// Chargy : le format KML est lu tel quel ; on cherche statut et puissance dans les champs connus.
+// Chargy : nombre de connecteurs libres / en panne, calculé par scripts/fetch_data.py
 function parseChargy(it) {
-  const ext = it.ext || {}; const txt = (Object.values(ext).join(" ") + " " + (it.desc || "")).toLowerCase();
-  let free = 0, total = 0, out = 0, kw = 0;
-  for (const [k, v] of Object.entries(ext)) {
-    const kk = k.toLowerCase(), vv = String(v).toLowerCase();
-    if (/status|statut|state|etat/.test(kk)) {
-      total++; if (/avail|dispon|libre|free/.test(vv)) free++; else if (/out|fault|hors|panne|unknown|inoper/.test(vv)) out++;
-    }
-    if (/power|puissance|kw/.test(kk)) { const n = parseFloat(vv); if (n > kw) kw = n; }
-  }
-  if (!total) {
-    const a = (txt.match(/\b(available|disponible)\b/g) || []).length;
-    const o = (txt.match(/\b(occupied|occupé|charging|en charge)\b/g) || []).length;
-    const h = (txt.match(/\b(out of order|outoforder|hors service|faulted|unavailable)\b/g) || []).length;
-    total = a + o + h; free = a; out = h;
-  }
-  if (!kw) { const m = txt.match(/(\d{2,3}(?:[.,]\d)?)\s*kw/g); if (m) kw = Math.max(...m.map(x => parseFloat(x.replace(",", ".")))); }
-  return { src: "Chargy", name: it.name || "Borne Chargy", lat: it.lat, lon: it.lon, free: total ? free : null, total: total || null,
-    out, kw: kw || 22, chargemap: true, live: total > 0 };
+  return { src: "Chargy", name: it.name || "Borne Chargy", addr: it.addr, lat: it.lat, lon: it.lon,
+    free: it.total ? it.free : null, total: it.total || null, out: it.out || 0, kw: it.kw || 22, chargemap: true, live: it.total > 0 };
 }
 async function googleChargers(c) {
   if (!S.key) return { items: [], error: "" };

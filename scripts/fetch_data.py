@@ -69,26 +69,28 @@ try:
         f.write("\n\n".join(sample))
     items = []
     for m in marks:
-        d = {"name": None, "desc": "", "ext": {}}
-        coords = None
+        name, addr, coords, conns = None, "", None, []
         for el in m.iter():
             t = local(el.tag)
-            if t == "name" and d["name"] is None: d["name"] = (el.text or "").strip()
-            elif t == "description": d["desc"] = (el.text or "").strip()
+            if t == "name" and name is None: name = (el.text or "").strip()
+            elif t == "address": addr = (el.text or "").strip()
             elif t == "coordinates" and coords is None: coords = (el.text or "").strip()
-            elif t in ("Data", "SimpleData"):
-                key = el.get("name")
-                val = el.text
+            elif t == "Data" and el.get("name") == "chargingdevice":
                 for v in el:
-                    if local(v.tag) == "value": val = v.text
-                if key: d["ext"][key] = (val or "").strip()
+                    if local(v.tag) == "value":
+                        try: conns += json.loads(v.text or "{}").get("connectors") or []
+                        except ValueError: pass
         if not coords: continue
         try:
             lon, lat = [float(x) for x in coords.split()[0].split(",")[:2]]
         except ValueError:
             continue
-        items.append({"name": d["name"], "lat": lat, "lon": lon, "ext": d["ext"],
-                      "desc": re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", d["desc"])).strip()[:600]})
+        st = [str(c.get("description") or "").upper() for c in conns]
+        items.append({"name": name, "addr": addr, "lat": lat, "lon": lon,
+                      "total": len(conns), "free": sum(s == "AVAILABLE" for s in st),
+                      "busy": sum(s in ("CHARGING", "OCCUPIED", "RESERVED", "SUSPENDEDEV", "SUSPENDEDEVSE", "FINISHING", "PREPARING") for s in st),
+                      "out": sum(s in ("OUTOFORDER", "FAULTED", "UNAVAILABLE", "OUT_OF_ORDER", "INOPERATIVE", "UNKNOWN") for s in st),
+                      "kw": max([float(c.get("maxchspeed") or 0) for c in conns] or [0])})
     write("chargy.json", {"fetched": now, "items": items})
     status["sources"]["chargy"] = {"ok": True, "count": len(items)}
 except Exception as e:
