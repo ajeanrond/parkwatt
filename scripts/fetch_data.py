@@ -102,11 +102,18 @@ except Exception as e:
 # par deux « server actions » Next.js. Leurs identifiants changent à chaque mise à jour du site SWT :
 # on les retrouve donc à chaque fois dans les scripts de la page.
 SWT_PAGE = "https://www.swt.de/seite/aktuell-freie-parkplatze-auf-einen-blick"
+SWT_UA = {"User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36 parkwatt",
+          "Accept-Language": "de-DE,de;q=0.9"}
+step = "page"
+
+def swt_get(url, timeout=25):
+    with urllib.request.urlopen(urllib.request.Request(url, headers=SWT_UA), timeout=timeout) as r:
+        return r.read()
 
 def swt_action(action_id, args):
-    req = urllib.request.Request(SWT_PAGE, data=json.dumps(args).encode(), method="POST", headers=dict(UA, **{
+    req = urllib.request.Request(SWT_PAGE, data=json.dumps(args).encode(), method="POST", headers=dict(SWT_UA, **{
         "Next-Action": action_id, "Accept": "text/x-component", "Content-Type": "text/plain;charset=UTF-8"}))
-    with urllib.request.urlopen(req, timeout=60) as r:
+    with urllib.request.urlopen(req, timeout=25) as r:
         body = r.read().decode("utf-8", "replace")
     for line in body.splitlines():
         if line.startswith("1:"):
@@ -114,14 +121,16 @@ def swt_action(action_id, args):
     raise ValueError("réponse SWT inattendue")
 
 try:
-    html = get(SWT_PAGE).decode("utf-8", "replace")
+    html = swt_get(SWT_PAGE).decode("utf-8", "replace")
+    step = "scripts"
     chunks = sorted(set(re.findall(r'/_next/static/chunks/[\w\-.]+\.js', html)))
     ids = {}
     for c in chunks:
-        js = get("https://www.swt.de" + c).decode("utf-8", "replace")
+        js = swt_get("https://www.swt.de" + c).decode("utf-8", "replace")
         for aid, name in re.findall(r'createServerReference\)\("([0-9a-f]{20,})"[^)]*?"(getParkhausAuslastung|getParkhaus)"\)', js):
             ids[name] = aid
         if len(ids) == 2: break
+    step = "actions %s" % sorted(ids)
     occ = swt_action(ids["getParkhausAuslastung"], [])["data"]
     meta = swt_action(ids["getParkhaus"], [{}]).get("docs", [])
     by_key = {(d.get("rahmendaten") or {}).get("schluessel"): d for d in meta}
@@ -140,7 +149,7 @@ try:
     write("trier-parkings.json", {"updated": "%s %s" % (occ.get("datum"), occ.get("uhrzeit")), "fetched": now, "items": out})
     status["sources"]["swt"] = {"ok": True, "count": len(out)}
 except Exception as e:
-    status["sources"]["swt"] = {"ok": False, "error": str(e)[:200]}
+    status["sources"]["swt"] = {"ok": False, "step": step, "error": str(e)[:200]}
 
 write("status.json", status)
 print(json.dumps(status))
