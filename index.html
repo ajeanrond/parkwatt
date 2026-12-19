@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Parkwatt</title>
+<meta name="description" content="Où me garer et recharger ma voiture électrique, en un coup d'œil.">
+<meta name="theme-color" content="#ffd21f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="hd">
+    <img class="logo" src="icons/icon.svg" alt="" width="48" height="48">
+    <h1>Park<span>watt</span></h1>
+    <button id="openSettings" class="icon-btn" aria-label="Réglages">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
+  </div>
+</header>
+
+<main>
+  <form id="search" class="search" autocomplete="off">
+    <div class="dest">
+      <input id="dest" type="search" placeholder="Où vas-tu ?" aria-label="Destination" enterkeyhint="search">
+      <button type="button" id="mic" class="icon-btn" aria-label="Dicter la destination" hidden>
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      </button>
+      <button type="button" id="here" class="icon-btn" aria-label="Utiliser ma position">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+      </button>
+    </div>
+    <div id="favs" class="chips"></div>
+    <div class="seg" role="group" aria-label="Ce que je veux">
+      <button type="button" data-mode="charge" aria-pressed="true">Recharger</button>
+      <button type="button" data-mode="park" aria-pressed="false">Juste me garer</button>
+    </div>
+    <div class="seg" role="group" aria-label="Durée de l'arrêt">
+      <button type="button" data-dur="1" aria-pressed="true">1 h</button>
+      <button type="button" data-dur="4" aria-pressed="false">½ journée</button>
+      <button type="button" data-dur="8" aria-pressed="false">Journée</button>
+    </div>
+    <button type="submit" class="cta">Chercher</button>
+  </form>
+
+  <p id="msg" class="msg" role="status" aria-live="polite"></p>
+  <section id="best" hidden></section>
+  <ol id="list"></ol>
+  <p id="sources" class="note"></p>
+</main>
+
+<dialog id="settings">
+  <form method="dialog" class="sets">
+    <h2>Réglages</h2>
+    <label>Clé Google Maps
+      <input id="sKey" type="password" autocomplete="off" spellcheck="false" placeholder="Colle ta clé ici">
+      <small class="note">Reste sur ce téléphone. Sert à voir les bornes libres en direct dans les 4 pays.</small>
+    </label>
+    <label>Mon badge
+      <select id="sBadge">
+        <option value="chargemap">Chargemap Pass</option>
+        <option value="cb">Carte bancaire seulement</option>
+      </select>
+    </label>
+    <fieldset>
+      <legend>Mes adresses</legend>
+      <div id="sFavs" class="favlist"></div>
+      <div class="favadd">
+        <input id="fName" placeholder="Nom (ex : Maison)" aria-label="Nom de l'adresse">
+        <input id="fAddr" placeholder="Adresse" aria-label="Adresse">
+        <button type="button" id="fAdd">Ajouter</button>
+      </div>
+    </fieldset>
+    <div class="row"><button value="close" class="cta">Enregistrer</button></div>
+    <p class="note">Données : Ville de Luxembourg (CC BY 4.0), Chargy (CC0), © contributeurs OpenStreetMap, Google Maps.</p>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>

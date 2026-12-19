@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Fetch live open data for Parkwatt and write compact JSON into site/data/.
+
+Sources:
+- Ville de Luxembourg parkings (CC BY 4.0): https://feed.vdl.lu/circulation/parking/feed.json
+- Chargy charging stations, Luxembourg (CC0): data.public.lu KML, refreshed every 5 min
+"""
+import json, os, re, sys, time, urllib.request
+import xml.etree.ElementTree as ET
+
+OUT = sys.argv[1] if len(sys.argv) > 1 else "site/data"
+os.makedirs(OUT, exist_ok=True)
+UA = {"User-Agent": "parkwatt-data/1.0 (personal app)"}
+
+def get(url):
+    req = urllib.request.Request(url, headers=UA)
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return r.read()
+
+def write(name, obj):
+    with open(os.path.join(OUT, name), "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+
+now = int(time.time())
+status = {"generated": now, "sources": {}}
+
+# ---- Luxembourg city parkings
+try:
+    raw = json.loads(get("https://feed.vdl.lu/circulation/parking/feed.json"))
+    out = []
+    for p in (raw.get("parking") or {}).values():
+        loc = p.get("localisation") or {}
+        try:
+            lat, lon = float(loc.get("latitude")), float(loc.get("longitude"))
+        except (TypeError, ValueError):
+            continue
+        nom = p.get("nominal") or {}
+        srv = p.get("service") or {}
+        tarif = ((p.get("paiement") or {}).get("tarif") or {}).get("fr") or ""
+        def num(v):
+            try: return int(v)
+            except (TypeError, ValueError): return None
+        out.append({
+            "id": "vdl-%s" % p.get("id"), "name": p.get("titre"), "lat": lat, "lon": lon,
+            "total": num(p.get("total")), "free": num(p.get("actuel")),
+            "trend": num(p.get("tendance")) or 0,
+            "open": bool(num(p.get("ouvert"))), "full": bool(num(p.get("complet"))),
+            "broken": bool(num(p.get("panne"))),
+            "ecars": num(nom.get("e-cars")), "wc": bool(num(srv.get("wc"))),
+            "price": re.sub(r"<[^>]+>", " ", tarif).strip()[:300],
+            "district": loc.get("quartier"),
+        })
+    write("lux-parkings.json", {"updated": raw.get("last_build_date"), "fetched": now, "items": out})
+    status["sources"]["vdl"] = {"ok": True, "count": len(out)}
+except Exception as e:
+    status["sources"]["vdl"] = {"ok": False, "error": str(e)[:200]}
+
+# ---- Chargy (KML)
+def local(tag):
+    return tag.rsplit("}", 1)[-1]
+
+try:
+    kml = get("https://data.public.lu/fr/datasets/r/22f9d77a-5138-4b02-b315-15f306b77034")
+    root = ET.fromstring(kml)
+    marks = [el for el in root.iter() if local(el.tag) == "Placemark"]
+    # keep a small raw sample so the format can be checked from the repo
+    sample = [ET.tostring(m, encoding="unicode")[:3000] for m in marks[:3]]
+    with open(os.path.join(OUT, "chargy-sample.txt"), "w", encoding="utf-8") as f:
+        f.write("\n\n".join(sample))
+    items = []
+    for m in marks:
+        d = {"name": None, "desc": "", "ext": {}}
+        coords = None
+        for el in m.iter():
+            t = local(el.tag)
+            if t == "name" and d["name"] is None: d["name"] = (el.text or "").strip()
+            elif t == "description": d["desc"] = (el.text or "").strip()
+            elif t == "coordinates" and coords is None: coords = (el.text or "").strip()
+            elif t in ("Data", "SimpleData"):
+                key = el.get("name")
+                val = el.text
+                for v in el:
+                    if local(v.tag) == "value": val = v.text
+                if key: d["ext"][key] = (val or "").strip()
+        if not coords: continue
+        try:
+            lon, lat = [float(x) for x in coords.split()[0].split(",")[:2]]
+        except ValueError:
+            continue
+        items.append({"name": d["name"], "lat": lat, "lon": lon, "ext": d["ext"],
+                      "desc": re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", d["desc"])).strip()[:600]})
+    write("chargy.json", {"fetched": now, "items": items})
+    status["sources"]["chargy"] = {"ok": True, "count": len(items)}
+except Exception as e:
+    status["sources"]["chargy"] = {"ok": False, "error": str(e)[:200]}
+
+write("status.json", status)
+print(json.dumps(status))

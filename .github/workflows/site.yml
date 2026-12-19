@@ -1,0 +1,50 @@
+name: Données et mise en ligne
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Préparer le site
+        run: |
+          mkdir -p site
+          cp -r index.html style.css app.js sw.js manifest.webmanifest icons site/
+      - name: Récupérer les données en direct
+        run: python3 scripts/fetch_data.py site/data
+      - name: Copier un échantillon sur la branche data-check (contrôle)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          tmp=$(mktemp -d)
+          cp site/data/status.json site/data/chargy-sample.txt "$tmp"/ 2>/dev/null || true
+          cd "$tmp"
+          git init -q -b data-check
+          git config user.name "parkwatt-bot"
+          git config user.email "parkwatt-bot@users.noreply.github.com"
+          git add -A && git commit -qm "Échantillon de données"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}" data-check || true
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
