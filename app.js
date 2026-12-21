@@ -6,7 +6,7 @@
 
 const R5 = { kwh: 52, dcMax: 100, acMax: 11 };
 // relais Cloudflare des places libres SWT (Trèves), voir cloudflare/swt-relay.js
-const SWT_RELAY = "";
+const SWT_RELAY = "https://parkwatt-swt.audrey-jeanrond.workers.dev/";
 const RADIUS = 1500;           // m autour de la destination
 const WALK = 75;               // m par minute à pied (avec détours)
 const $ = id => document.getElementById(id);
