@@ -5,6 +5,8 @@
    OpenStreetMap (parkings publics, WC, cafés, bornes sans dispo). */
 
 const R5 = { kwh: 52, dcMax: 100, acMax: 11 };
+// relais Cloudflare des places libres SWT (Trèves), voir cloudflare/swt-relay.js
+const SWT_RELAY = "";
 const RADIUS = 1500;           // m autour de la destination
 const WALK = 75;               // m par minute à pied (avec détours)
 const $ = id => document.getElementById(id);
@@ -64,7 +66,7 @@ async function luxParkings() {
   catch { return { items: [], fetched: 0 }; }
 }
 async function trierParkings() {
-  try { const d = await getJSON("data/trier-parkings.json?t=" + Date.now()); return { items: d.items || [], fetched: d.fetched * 1000 }; }
+  try { const d = await getJSON(SWT_RELAY || "data/trier-parkings.json?t=" + Date.now(), {}, 12000); return { items: d.items || [], fetched: d.fetched * 1000 }; }
   catch { return { items: [], fetched: 0 }; }
 }
 async function chargy() {
